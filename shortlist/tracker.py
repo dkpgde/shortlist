@@ -280,9 +280,10 @@ class Tracker:
         title = " ".join(title.split())
         if not title:
             raise ConfigError("The task needs a name")
-        if kind == "dated" and not parse_when(when, self.today()):
-            raise ConfigError('The date looks like "Jan 31", "2027-01-31" or "Jan 31, 10:15"')
         file, t = self.open(key) if key else (self.file(), None)
+        unchanged = t and t.when and t.when == when.strip()  # may also be just "January"
+        if kind == "dated" and not unchanged and not parse_when(when, self.today()):
+            raise ConfigError('The date looks like "Jan 31", "2027-01-31" or "Jan 31, 10:15"')
         values = {"task": title, "next": " ".join(next_action.split())} | ({"when": when.strip()} if kind == "dated" else {})
         if t and t.kind == kind:
             file.update(t.row, values)
