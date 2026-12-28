@@ -1,0 +1,57 @@
+"""Settings from config.toml. Everything has a default except the path of the list."""
+import os
+import re
+import tomllib
+from datetime import date, time
+from pathlib import Path
+from types import SimpleNamespace
+
+HOME = Path.home() / ".shortlist" / "config.toml"
+WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
+DEFAULTS = {
+    "list": "tasks.md", "archive": "archive.md", "state": "state.json", "log": "log.jsonl",
+    "day_starts": "05:00", "show": 3, "quick_first": 2, "rolling_until": "17:00", "hide_callers": True,
+    "holidays": [], "week": {}, "dates": {},
+    # what the tables and their columns are called in the list
+    "headings": {"dated": "Dated", "rolling": "Rolling", "undated": "No date", "habits": "Habits", "calls": "Calls"},
+    "columns": {"when": "When", "task": "Task", "next": "Next action", "not_on": "Not on", "tags": "Tags",
+                "habit": "Habit", "on": "On", "who": "Who", "number": "Number", "reachable": "Reachable"},
+    "colors": {"background": "#17141c", "card": "#221d2a", "text": "#f4eef6", "dim": "#9d92a8",
+               "accent": "#f7a8c9", "second": "#8fd3f4"},
+}
+
+
+class ConfigError(Exception):
+    """Something in config.toml or the list that the user has to fix; shown without a traceback."""
+
+
+def find(path=None):
+    """--config, then the environment variable SHORTLIST_CONFIG, then ~/.shortlist/config.toml."""
+    return Path(path or os.environ.get("SHORTLIST_CONFIG") or HOME).expanduser().resolve()
+
+
+def load(path=None):
+    path = find(path)
+    try:
+        given = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise ConfigError(f"No settings at {path}. Create them with: shortlist init FOLDER") from None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        raise ConfigError(f"{path}: {error}. In paths, use / instead of \\.") from None
+    if unknown := given.keys() - DEFAULTS.keys():
+        raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
+    settings = DEFAULTS | given
+    for name in ("headings", "columns", "colors"):  # these are filled up; the other tables replace the default
+        settings[name] = DEFAULTS[name] | settings[name]
+    for name in ("list", "archive", "state", "log"):
+        settings[name] = path.parent / Path(settings[name]).expanduser() if settings[name] else None
+    try:
+        for name in ("day_starts", "rolling_until"):
+            settings[name] = time.fromisoformat(settings[name])
+        settings["dates"] = {date.fromisoformat(day): label for day, label in settings["dates"].items()}
+        settings["holidays"] = {re.fullmatch(r"(\d\d\d\d-)?\d\d-\d\d", day)[0] for day in settings["holidays"]}
+    except (TypeError, ValueError):
+        raise ConfigError(f'{path}: times look like "05:00", dates like "2027-01-31", holidays like "12-25"') from None
+    if wrong := settings["week"].keys() - set(WEEKDAYS):
+        raise ConfigError(f"{path}: unknown day {', '.join(sorted(wrong))} under [week]; use {', '.join(WEEKDAYS)}")
+    return SimpleNamespace(path=path, **settings)

@@ -1,0 +1,57 @@
+# Settings of Shortlist. Lines with # in front show the default.
+# Relative paths count from this file. In paths, use / instead of \.
+
+list = "tasks.md"        # the markdown file with your tasks
+archive = "archive.md"   # where ticked tasks go when you archive them
+# state = "state.json"   # today's habits, your own order, the window's place
+# log = "log.jsonl"      # every tick with its time; "" for no log
+
+# day_starts = "05:00"     # until then, it's still yesterday
+# show = 3                 # tasks shown under Today
+# quick_first = 2          # quick tasks before the first bigger one
+# rolling_until = "17:00"  # after this, no rolling task starts today
+# hide_callers = true      # who a call is for shows after a click
+
+holidays = ["01-01", "12-25", "12-26"]   # no calls; "2027-03-29" for a single year
+
+# What takes up your days. It's shown at the top of the day, and rolling tasks
+# only go on days without a text. Leave out the days that are free.
+[week]
+Mon = "Work day"
+Tue = "Work day"
+Wed = "Work day"
+Thu = "Work day"
+Fri = "Work day"
+
+# Single days that differ from the week. "" is a free day.
+[dates]
+# "2027-01-04" = ""
+# "2027-01-09" = "Moving house"
+
+# What the tables and columns are called in your list, if not like in the example:
+# [headings]
+# dated = "Dated"
+# rolling = "Rolling"
+# undated = "No date"
+# habits = "Habits"
+# calls = "Calls"
+#
+# [columns]
+# when = "When"
+# task = "Task"
+# next = "Next action"
+# not_on = "Not on"
+# tags = "Tags"
+# habit = "Habit"
+# on = "On"
+# who = "Who"
+# number = "Number"
+# reachable = "Reachable"
+#
+# [colors]
+# background = "#17141c"
+# card = "#221d2a"
+# text = "#f4eef6"
+# dim = "#9d92a8"
+# accent = "#f7a8c9"
+# second = "#8fd3f4"

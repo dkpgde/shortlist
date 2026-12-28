@@ -1,0 +1,418 @@
+"""What is due, in which order, and every change to it. The window, the commands and the message all use this."""
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from . import config as settings
+from .config import WEEKDAYS, ConfigError
+from .listfile import ListFile, join, write
+
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+PRIORITIES = ("high", "normal", "low")
+MARKS = {"high": "▲ ", "low": "▽ ", "normal": ""}
+CLOCK = r"\d{1,2}:\d\d"
+HOURS = rf"({CLOCK})\s*[–-]\s*({CLOCK})"
+
+
+# --- Reading cells ---
+
+def plain(text):
+    """Without markdown links, bold and code marks."""
+    return re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text).replace("**", "").replace("`", "").strip()
+
+
+def parse_when(when, today):
+    """The day in a "When" cell, or None: 2027-01-31, Jan 31 or 31 Jan. Without a year, the one closest to now."""
+    try:
+        if found := re.search(r"\b(\d{4})-(\d\d)-(\d\d)\b", when):
+            return date(*map(int, found.groups()))
+        month = f"({'|'.join(MONTHS)})[a-z]*"
+        if found := re.search(rf"\b{month}\.? (\d{{1,2}})\b(?!:)(?:,? (\d{{4}})\b)?", when, re.I):
+            name, day, year = found.groups()
+        elif found := re.search(rf"\b(\d{{1,2}})\.? {month}\b(?: (\d{{4}})\b)?", when, re.I):
+            day, name, year = found.groups()
+        else:
+            return None
+        number = MONTHS.index(name.capitalize()) + 1
+        if year:
+            return date(int(year), number, int(day))
+    except ValueError:  # February 30
+        return None
+    near = []
+    for year in (today.year - 1, today.year, today.year + 1):
+        try:
+            near.append(date(year, number, int(day)))
+        except ValueError:  # February 29
+            pass
+    return min(near, key=lambda d: abs((d - today).days - 90), default=None)  # rather ahead than behind
+
+
+def weekdays(text):
+    """The weekdays named in a cell, as numbers: "Mon–Fri", "Sat, Sun", "Sundays", "daily"."""
+    if re.search(r"\b(daily|every day)\b", text, re.I):
+        return set(range(7))
+    name, days = f"({'|'.join(WEEKDAYS)})[a-z]*", set()
+    for first, last in re.findall(rf"\b{name}(?:\s*[–-]\s*{name})?", text, re.I):
+        first = WEEKDAYS.index(first.capitalize())
+        last = WEEKDAYS.index(last.capitalize()) if last else first
+        days |= {(first + n) % 7 for n in range((last - first) % 7 + 1)}
+    return days
+
+
+@dataclass(eq=False)
+class Task:
+    row: object
+    id: str
+    title: str
+    next: str
+    when: str = ""
+    due: date | None = None
+    tags: list = field(default_factory=list)
+
+    @property
+    def kind(self):
+        return self.row.kind
+
+    @property
+    def step(self):
+        """The first sentence of "Next action"."""
+        return re.split(r"(?<=[a-z0-9)][.!?])\s", plain(self.next))[0]
+
+    @property
+    def quick(self):
+        return "quick" in self.tags
+
+    @property
+    def priority(self):
+        return "high" if "high" in self.tags else "low" if "low" in self.tags else "normal"
+
+    @property
+    def done(self):
+        """When it was ticked, as written: "2027-01-31 18:20". None if it's open."""
+        return next((t[5:] or "?" for t in self.tags if re.match(r"done\b", t)), None)
+
+    @property
+    def clock(self):
+        found = re.search(CLOCK, self.when)
+        return found[0].zfill(5) if found else ""
+
+
+def task_id(title):
+    return hashlib.md5(title.encode()).hexdigest()[:8]
+
+
+def split_tags(text):
+    return [t.strip() if t.strip().lower().startswith("done ") else t.strip().lower() for t in text.split(",") if t.strip()]
+
+
+def arrange(tasks, day, quick_first):
+    """The automatic order of one day. The README explains it."""
+    fixed = sorted((t for t in tasks if t.clock and t.due == day), key=lambda t: t.clock)
+    others = sorted((t for t in tasks if t not in fixed), key=lambda t: (t.due != day, t.due))  # today's first, in the order of the file
+    high, rest, low = ([t for t in others if t.priority == p] for p in PRIORITIES)
+    start = [t for t in rest if t.quick][:quick_first] + [t for t in rest if not t.quick][:1]
+    start += sorted((t for t in rest if t.due < day and t not in start), key=lambda t: t.due)[:1]  # waiting longest
+    return fixed + high + start + [t for t in rest if t not in start] + low
+
+
+def by_hand(tasks, order):
+    """Put the tasks that were moved by hand in that order; the others keep their places."""
+    moved = iter(sorted((t for t in tasks if t.id in order), key=lambda t: order.index(t.id)))
+    return [next(moved) if t.id in order else t for t in tasks]
+
+
+class Tracker:
+    def __init__(self, path=None, source="command"):
+        self.config, self.source = settings.load(path), source
+
+    # --- Days ---
+
+    def today(self):
+        start = self.config.day_starts
+        return (datetime.now() - timedelta(hours=start.hour, minutes=start.minute)).date()
+
+    def holiday(self, day):
+        return f"{day:%m-%d}" in self.config.holidays or f"{day}" in self.config.holidays
+
+    def label(self, day):
+        """What the day is taken up by, from [dates] and [week]. Empty on a free day."""
+        if day in self.config.dates:
+            return self.config.dates[day]
+        return "" if self.holiday(day) else self.config.week.get(WEEKDAYS[day.weekday()], "")
+
+    def on(self, text, day):
+        """Whether a cell like "Sundays, holidays" covers the day."""
+        return day.weekday() in weekdays(text) or "holiday" in text.lower() and self.holiday(day)
+
+    def hours(self, reachable, day):
+        """The opening hours on that day, e.g. "09:00–12:00". Empty if closed, or over for today."""
+        found = []
+        for part in reachable.split(";"):
+            if day.weekday() in weekdays(part) and not self.holiday(day):
+                found += [(a.zfill(5), b.zfill(5)) for a, b in re.findall(HOURS, part)]
+        if day == date.today():
+            found = [f for f in found if f[1] > f"{datetime.now():%H:%M}"]
+        return ", ".join("–".join(f) for f in found)
+
+    # --- The list ---
+
+    def file(self):
+        return ListFile(self.config.list, self.config.headings, self.config.columns)
+
+    def tasks(self, file):
+        found, seen = [], {}
+        for kind in ("dated", "rolling", "undated"):
+            for row in file.rows(kind):
+                title = plain(row.get("task"))
+                seen[title] = seen.get(title, 0) + 1
+                key = task_id(title if seen[title] == 1 else f"{title} {seen[title]}")
+                when = row.get("when") if kind == "dated" else ""
+                found.append(Task(row, key, title, row.get("next"), when, parse_when(when, self.today()), split_tags(row.get("tags"))))
+        return found
+
+    def roll(self, rolling, dated, order):
+        """Give each rolling task the next free day, one a day. Nothing is saved, so what isn't done moves on by itself."""
+        day = self.today()
+        load = {}
+        for t in dated:
+            if t.due and not t.done:
+                due = max(t.due, day)  # what is still open takes up today
+                load[due] = load.get(due, 0) + (1 if t.quick else 2)
+        taken = {day} if any((t.done or "").startswith(f"{day}") for t in rolling) else set()
+        if datetime.now().time() >= self.config.rolling_until or datetime.now().date() != day:
+            taken.add(day)  # too late to start one today
+        open_ones = sorted((t for t in rolling if not t.done), key=lambda t: PRIORITIES.index(t.priority))
+        for t in by_hand(open_ones, order):
+            for d in (day + timedelta(days=n) for n in range(120)):
+                # free: no label, and at most one bigger task or two quick ones due
+                if d not in taken and not self.label(d) and load.get(d, 0) <= 2 and not self.on(t.row.get("not_on"), d):
+                    t.due, t.when = d, f"↻ {MONTHS[d.month - 1]} {d.day}"
+                    taken.add(d)
+                    break
+
+    def load(self):
+        """Everything the window and the message show."""
+        today, saved, file = self.today(), self.state(), self.file()
+        tomorrow, order = today + timedelta(days=1), saved["order"]
+        tasks = self.tasks(file)
+        groups = {kind: [t for t in tasks if t.kind == kind] for kind in ("dated", "rolling", "undated")}
+        moved = [t.id for t in tasks if t.id in order.get("all", [])]  # in the order of the file
+        self.roll(groups["rolling"], groups["dated"], moved)
+        ticks = saved["days"].get(f"{today}", {})
+        quick_first = len(tasks) if ticks.get("quick first") else self.config.quick_first
+
+        def plan(day, due, quick_first):
+            return by_hand(by_hand(arrange(due, day, quick_first), moved), order.get(f"{day}", []))
+        is_open = [t for t in tasks if t.due and not t.done]
+        habits = [{"name": plain(r.get("habit")), "count": "count" in split_tags(r.get("tags")), "value": ticks.get("habits", {}).get(plain(r.get("habit")), 0)}
+                  for r in file.rows("habits") if not r.get("on") or self.on(r.get("on"), today)]
+        calls = [{"who": plain(r.get("who")), "number": plain(r.get("number")), "row": r} for r in file.rows("calls")]
+        calls = {day: [c | {"hours": h} for c in calls if (h := self.hours(c["row"].get("reachable"), day))] for day in (today, tomorrow)}
+        return {"today": plan(today, [t for t in is_open if t.due <= today], quick_first),
+                "tomorrow": plan(tomorrow, [t for t in is_open if t.due == tomorrow], self.config.quick_first),
+                "finished": sorted((t for t in tasks if (t.done or "").startswith(f"{today}")), key=lambda t: t.done),
+                "habits": habits, "calls": [c for c in calls[today] if c["who"] not in ticks.get("called", [])], "calls_tomorrow": calls[tomorrow],
+                "labels": (self.label(today), self.label(tomorrow)), "quick_first": bool(ticks.get("quick first")),
+                "by_hand": f"{today}" in order, "moved": bool(moved), **groups}
+
+    # --- State and log ---
+
+    def state(self):
+        try:
+            saved = json.loads(self.config.state.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            saved = {}
+        except ValueError:
+            raise ConfigError(f"{self.config.state} is damaged. Delete it: only today's habits and your order are lost") from None
+        return {"days": {}, "order": {}, "window": {}} | saved
+
+    def save_state(self, saved):
+        today = f"{self.today()}"
+        saved["days"] = {d: v for d, v in saved["days"].items() if d >= today}  # yesterday's habits are only in the log
+        saved["order"] = {d: v for d, v in saved["order"].items() if d >= today}  # "all" sorts after every date
+        write(self.config.state, json.dumps(saved, ensure_ascii=False, indent=1))
+
+    def log(self, action, what, **more):
+        if self.config.log:
+            self.config.log.parent.mkdir(parents=True, exist_ok=True)
+            line = {"time": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "from": self.source, "action": action, "what": what} | more
+            with self.config.log.open("a", encoding="utf-8") as file:
+                file.write(json.dumps(line, ensure_ascii=False) + "\n")
+
+    # --- Changes. Each reads the list again first, so an edit made elsewhere in the meantime isn't lost ---
+
+    def open(self, key):
+        """The list and one task in it, by id or exact title."""
+        file = self.file()
+        for t in self.tasks(file):
+            if key in (t.id, t.title):
+                return file, t
+        raise ConfigError(f"No task {key!r} in {self.config.list}")
+
+    def set_tags(self, key, add=(), drop=()):
+        file, t = self.open(key)
+        tags = [tag for tag in t.tags if tag not in drop and not ("done" in drop and tag.startswith("done"))]
+        file.update(t.row, {"tags": ", ".join(tags + [a for a in add if a not in tags])})
+        file.save()
+        return t
+
+    def tick(self, key, done=None):
+        """Tick a task, or take the tick back. Without done, it's switched."""
+        t = self.open(key)[1]
+        done = not t.done if done is None else done
+        if done != bool(t.done):
+            stamp = [f"done {self.today()} {datetime.now():%H:%M}"] if done else []
+            self.set_tags(t.id, stamp, ["done"])
+            self.log("done" if done else "undo", t.title, kind="task")
+        return t
+
+    def set_priority(self, key, priority):
+        t = self.set_tags(key, [] if priority == "normal" else [priority], PRIORITIES)
+        self.log("priority", t.title, kind="task", value=priority)
+
+    def set_quick(self, key, quick):
+        self.set_tags(key, ["quick"] if quick else [], ["quick"])
+
+    def edit(self, key, kind, title, next_action, when=""):
+        """Change a task, or add one if key is None. A new kind moves it to that table."""
+        title = " ".join(title.split())
+        if not title:
+            raise ConfigError("The task needs a name")
+        if kind == "dated" and not parse_when(when, self.today()):
+            raise ConfigError('The date looks like "Jan 31", "2027-01-31" or "Jan 31, 10:15"')
+        file, t = self.open(key) if key else (self.file(), None)
+        values = {"task": title, "next": " ".join(next_action.split())} | ({"when": when.strip()} if kind == "dated" else {})
+        if t and t.kind == kind:
+            file.update(t.row, values)
+        else:
+            if t:
+                kept = {c: t.row.get(c) for c in t.row.columns if c not in ("when", "not_on")}  # also columns only the user knows
+                values = kept | values
+                file.remove(t.row)
+            before = None
+            if kind == "dated":  # keep the table sorted by date
+                day = parse_when(when, self.today())
+                before = next((o.row for o in self.tasks(file) if o.kind == "dated" and o.due and o.due > day), None)
+            file.insert(kind, values, before)
+        file.save()
+        if t:
+            saved, new = self.state(), task_id(plain(title))
+            saved["order"] = {d: [new if i == t.id else i for i in ids] for d, ids in saved["order"].items()}
+            self.save_state(saved)
+        else:
+            self.log("add", title, kind="task")
+
+    def delete(self, key):
+        file, t = self.open(key)
+        file.remove(t.row)
+        file.save()
+        self.log("delete", t.title, kind="task")
+
+    def move(self, group, key, target):
+        """Put a task where another one is now, both by id. In "today" or "tomorrow" that counts for the day; in a table it moves the row for good."""
+        ids = [t.id for t in self.load()[group]]
+        if key not in ids or target not in ids:
+            raise ConfigError("The list has changed in the meantime. Try again")
+        old, position = ids.index(key), ids.index(target)
+        saved = self.state()
+        if group in ("today", "tomorrow"):
+            ids.insert(position, ids.pop(old))
+            saved["order"][f"{self.today() + timedelta(days=group == 'tomorrow')}"] = ids
+        else:
+            file, t = self.open(key)
+            file.move(t.row, next(o for o in self.tasks(file) if o.id == target).row)
+            file.save()
+            passed = ids[min(old, position):max(old, position) + 1]  # only these are now in an order chosen by hand
+            known = set(ids) | {t.id for t in self.tasks(file)}
+            saved["order"]["all"] = [i for i in dict.fromkeys(saved["order"].get("all", []) + passed) if i in known]
+        self.save_state(saved)
+
+    def automatic(self, day=None):
+        """Forget the order set by hand, for today or (day="all") in the whole list."""
+        saved = self.state()
+        saved["order"].pop(day or f"{self.today()}", None)
+        self.save_state(saved)
+
+    def mark(self, change):
+        """Change today's part of the state."""
+        saved = self.state()
+        change(saved["days"].setdefault(f"{self.today()}", {}))
+        self.save_state(saved)
+
+    def quick_first(self):
+        """Switch: all quick tasks before the bigger ones, for today only."""
+        self.mark(lambda day: day.update({"quick first": not day.get("quick first")}))
+
+    def habit(self, name, step=1):
+        """Tick a habit or take it back; one with the tag "count" goes up or down by step."""
+        habit = next((h for h in self.load()["habits"] if h["name"] == name), None)
+        if not habit:
+            raise ConfigError(f"No habit {name!r} today")
+        old = habit["value"]
+        new = max(0, old + step) if habit["count"] else int(not old)
+        if new != old:
+            self.mark(lambda day: day.setdefault("habits", {}).update({name: new}))
+            self.log("done" if new > old else "undo", name, kind="habit", **({"count": new} if habit["count"] else {}))
+
+    def called(self, who):
+        """Tried today; the next call moves up, and this one is back tomorrow."""
+        self.mark(lambda day: day.setdefault("called", []).append(who))
+        self.log("done", who, kind="call")
+
+    def archive(self):
+        """Move the ticked rows to the archive, newest first. Returns their titles."""
+        file = self.file()
+        done = sorted((t for t in self.tasks(file) if t.done), key=lambda t: t.done, reverse=True)
+        if done:
+            path = self.config.archive
+            text = path.read_bytes().decode("utf-8") if path.exists() else "# Archive\n\n| Done | Task | Next action |\n|---|---|---|\n"
+            top = re.search(r"^\|[-:| ]+\|[ \t]*(\r?\n|\Z)", text, re.M)
+            if not top:
+                raise ConfigError(f"{path} has no table to add to")
+            eol = "\r\n" if "\r\n" in text else "\n"
+            new = "".join(join([t.done[:10], t.row.get("task"), t.next]) + eol for t in done)
+            write(path, text[:top.end()] + new + text[top.end():])  # first, so nothing is lost if the next step fails
+            for t in sorted(done, key=lambda t: t.row.line, reverse=True):
+                file.remove(t.row)
+            file.save()
+        return [t.title for t in done]
+
+    # --- Check ---
+
+    def check(self):
+        """Everything in the list that would be ignored or misread, as "line: problem"."""
+        file, problems, titles = self.file(), [], set()
+        names = self.config.headings
+        for kind in names:
+            if file.header(kind) is None:
+                if kind in ("dated", "undated"):
+                    problems.append((0, f'no table under a heading "{names[kind]}"'))
+                continue
+            for column in {"dated": ("when", "task", "next"), "rolling": ("task", "next"), "undated": ("task", "next"),
+                           "habits": ("habit",), "calls": ("who", "reachable")}[kind]:
+                if column not in file.columns(kind):
+                    problems.append((file.header(kind) + 1, f'the table "{names[kind]}" has no column "{self.config.columns[column]}"'))
+            for row in file.rows(kind):
+                if len(row.cells) > len(row.columns):
+                    problems.append((row.line + 1, "more cells than columns; write a | inside a cell as \\|"))
+                for column in ("on", "not_on", "reachable"):
+                    if (text := row.get(column)) and not weekdays(text) and "holiday" not in text.lower():
+                        problems.append((row.line + 1, f'no weekday in "{text}"'))
+                if kind == "calls" and not re.search(HOURS, row.get("reachable")):
+                    problems.append((row.line + 1, "no opening hours like 09:00–12:00"))
+                for tag in split_tags(row.get("tags")):
+                    known = "count" if kind == "habits" else r"quick|high|low|done \d{4}-\d\d-\d\d( \d\d:\d\d)?"
+                    if not re.fullmatch(known, tag):
+                        problems.append((row.line + 1, f'the tag "{tag}" has no meaning here'))
+        for t in self.tasks(file):
+            line = t.row.line + 1
+            if t.kind == "dated" and not t.due:
+                problems.append((line, f'no exact day in "{t.when}"; it only shows under All'))
+            if not t.title or not t.next:
+                problems.append((line, "no task" if not t.title else f'"{t.title}" has no next action'))
+            if t.title in titles:
+                problems.append((line, f'"{t.title}" is there twice'))
+            titles.add(t.title)
+        return [f"line {n}: {text}" if n else text for n, text in sorted(problems)]
