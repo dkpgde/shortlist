@@ -8,7 +8,7 @@ Tell your agent "remind me to renew the train pass tomorrow" and it adds a row t
 
 <img src="docs/images/window.png" alt="The window with today's tasks, habits and the next call, and tomorrow beside it" width="640">
 
-- **One markdown file, wherever you want it.** Tasks, dates, priorities and ticks are all in it. Edit it in the window, in any editor, or let your agent do it.
+- **One markdown file, wherever you want it.** Tasks, dates and priorities are all in it, and ticked tasks move to an archive next to it. Edit it in the window, in any editor, or let your agent do it.
 - **Made for agents.** The rules are at the top of the file, so any agent that opens it knows them. `shortlist check` tells it which rows would be misread.
 - **Short on purpose.** Three tasks, each with one concrete step. No scores, streaks or overdue counts.
 - **Tasks without a date still come up.** They get your next free day, and move on by themselves when you don't get to them.
@@ -62,14 +62,14 @@ shortlist shortcut --login
 | Habits | What comes back every day or on some weekdays. The tag `count` counts instead of ticking |
 | Calls | One number at a time, only while someone can be reached |
 
-Only the first sentence of "Next action" is shown, so links and background can follow after it. The tags are `quick`, `high` and `low`; a ticked task gets `done` with the time. Leave out the tables you don't need. Other text, tables and columns in the file are left alone.
+Only the first sentence of "Next action" is shown, so links and background can follow after it. The tags are `quick`, `high` and `low`; an agent without the command can mark a task with `done` and the time. Leave out the tables you don't need. Other text, tables and columns in the file are left alone.
 
 ## The window
 
-- **Click** a task to tick it, and again to undo.
+- **Click** a task to tick it. Its row moves to the archive right away. It stays visible under Today until the day is over, and another click puts it back.
 - **Right-click** it to edit it, change its priority or mark it as quick. **+** adds one.
 - **Drag** it to change the order. Under Today or Tomorrow that counts for the day; under All it moves the row in the file and stays.
-- **All** shows the whole list, and moves ticked tasks to the archive.
+- **All** shows the whole list.
 - 📌 keeps the window above others, ▴ shrinks it to one line. Drag it by its top edge.
 
 <img src="docs/images/all.png" alt="The whole list, with a task being dragged to another place" width="320">
@@ -98,8 +98,8 @@ For a second list, use a second settings file: `shortlist --config other.toml`, 
 |---|---|
 | `shortlist` | Open the window, or bring it to the front |
 | `shortlist check` | Find rows that would be ignored or misread |
-| `shortlist done "Dentist"` | Tick a task. `undo` takes it back |
-| `shortlist archive` | Move ticked tasks to the archive |
+| `shortlist done "Dentist"` | Tick a task, which moves it to the archive. `undo` puts it back until the day is over |
+| `shortlist archive` | Move tasks marked `done` in the file to the archive |
 | `shortlist message` | Print the list as a chat message |
 | `shortlist shortcut` | Add it to the Start menu (Windows) |
 
@@ -129,9 +129,9 @@ Calls are in the message with the name, even if the window hides it.
 ## Good to know
 
 - The window writes to the list. It reads the file again before every change and only replaces the rows concerned, but there's no undo for a deleted task. Keep the folder in git or a synced drive if that matters to you.
-- The first tick in a table without a "Tags" column adds that column.
+- The first priority or "quick" in a table without a "Tags" column adds that column.
 - If your agent renames a task, a place you gave it by hand is forgotten.
-- Today's habits, your order and the window's place are in `state.json`; every tick with its time is in `log.jsonl`. Both are next to the settings and stay on your computer. `log = ""` turns the log off.
+- Today's habits and ticks, your order and the window's place are in `state.json`; every tick with its time is in `log.jsonl`. Both are next to the settings and stay on your computer. `log = ""` turns the log off.
 
 ## Uninstall
 

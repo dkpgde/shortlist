@@ -47,8 +47,8 @@ def main():
     add("window", "open the window (default)")
     add("init", "create an example list and the settings").add_argument("folder")
     add("check", "find rows in the list that would be ignored or misread")
-    add("archive", "move ticked tasks from the list to the archive")
-    for name, text in (("done", "tick a task"), ("undo", "take a tick back")):
+    add("archive", "move tasks that were marked done in the file to the archive")
+    for name, text in (("done", "tick a task, which moves it to the archive"), ("undo", "take back a tick of today")):
         add(name, text).add_argument("task", help="its id (from message --json) or exact name")
     sub = add("message", "print the list as a chat message")
     sub.add_argument("--tomorrow", action="store_true")
@@ -66,9 +66,9 @@ def main():
             print("\n".join(problems) or "No problems found.")
             return 1 if problems else 0
         if given.command == "archive":
-            print("\n".join(tracker.archive()) or "Nothing is ticked.")
+            print("\n".join(tracker.archive()) or "Nothing is marked done.")
         elif given.command in ("done", "undo"):
-            print(tracker.tick(given.task, given.command == "done").title)
+            print((tracker.tick if given.command == "done" else tracker.undo)(given.task).title)
         elif given.command == "message":
             text = (json.dumps(as_json(given.tomorrow, given.style, tracker), ensure_ascii=False, indent=1) if given.json
                     else message(given.tomorrow, given.style, tracker)[0])

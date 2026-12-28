@@ -2,8 +2,8 @@
 # Relative paths count from this file. In paths, use / instead of \.
 
 list = "tasks.md"        # the markdown file with your tasks
-archive = "archive.md"   # where ticked tasks go when you archive them
-# state = "state.json"   # today's habits, your own order, the window's place
+archive = "archive.md"   # where ticked tasks go
+# state = "state.json"   # today's habits and ticks, your own order, the window's place
 # log = "log.jsonl"      # every tick with its time; "" for no log
 
 # day_starts = "05:00"     # until then, it's still yesterday

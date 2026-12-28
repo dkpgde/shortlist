@@ -30,7 +30,8 @@ def split(line):
 
 
 def join(cells):
-    return "| " + " | ".join(re.sub(r"\s*\n\s*", " ", c).strip().replace("|", "\\|") for c in cells) + " |"
+    cells = (re.sub(r"\s*\n\s*", " ", c).strip().replace("|", "\\|") for c in cells)
+    return "".join(f"| {c} " if c else "| " for c in cells) + "|"
 
 
 class ListFile:
@@ -100,6 +101,10 @@ class ListFile:
         self.lines.insert(n, self.eol)
         row = Row(kind, n, [""] * len(columns), columns)
         self.update(row, values)
+
+    def place(self, row):
+        """Which row of its table it is, counted from 0."""
+        return next(n for n, r in enumerate(self.rows(row.kind)) if r.line == row.line)
 
     def remove(self, row):
         del self.lines[row.line]

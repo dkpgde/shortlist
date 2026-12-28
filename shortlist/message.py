@@ -5,7 +5,7 @@
     text, tasks = message(style="html")           # "text", "markdown" (Discord) or "html" (Telegram)
     text, tasks = message(tomorrow=True)
 
-Each task has an id for a button; Tracker(source="bot").tick(id) ticks it.
+Each task has an id for a button; Tracker(source="bot").tick(id) ticks it and moves it to the archive.
 """
 import html
 import re

@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 
 from . import config as settings
 from .config import WEEKDAYS, ConfigError
-from .listfile import ListFile, join, write
+from .listfile import ListFile, Row, join, write
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 PRIORITIES = ("high", "normal", "low")
@@ -90,7 +90,7 @@ class Task:
 
     @property
     def done(self):
-        """When it was ticked, as written: "2027-01-31 18:20". None if it's open."""
+        """When it was ticked: "2027-01-31 18:20". None if it's open."""
         return next((t[5:] or "?" for t in self.tags if re.match(r"done\b", t)), None)
 
     @property
@@ -167,12 +167,15 @@ class Tracker:
             for row in file.rows(kind):
                 title = plain(row.get("task"))
                 seen[title] = seen.get(title, 0) + 1
-                key = task_id(title if seen[title] == 1 else f"{title} {seen[title]}")
-                when = row.get("when") if kind == "dated" else ""
-                found.append(Task(row, key, title, row.get("next"), when, parse_when(when, self.today()), split_tags(row.get("tags"))))
+                found.append(self.task(row, task_id(title if seen[title] == 1 else f"{title} {seen[title]}")))
         return found
 
-    def roll(self, rolling, dated, order):
+    def task(self, row, key, done=None):
+        when = row.get("when") if row.kind == "dated" else ""
+        tags = split_tags(row.get("tags")) + ([f"done {done}"] if done else [])
+        return Task(row, key, plain(row.get("task")), row.get("next"), when, parse_when(when, self.today()), tags)
+
+    def roll(self, rolling, dated, order, one_done):
         """Give each rolling task the next free day, one a day. Nothing is saved, so what isn't done moves on by itself."""
         day = self.today()
         load = {}
@@ -180,7 +183,7 @@ class Tracker:
             if t.due and not t.done:
                 due = max(t.due, day)  # what is still open takes up today
                 load[due] = load.get(due, 0) + (1 if t.quick else 2)
-        taken = {day} if any((t.done or "").startswith(f"{day}") for t in rolling) else set()
+        taken = {day} if one_done else set()
         if datetime.now().time() >= self.config.rolling_until or datetime.now().date() != day:
             taken.add(day)  # too late to start one today
         open_ones = sorted((t for t in rolling if not t.done), key=lambda t: PRIORITIES.index(t.priority))
@@ -199,7 +202,9 @@ class Tracker:
         tasks = self.tasks(file)
         groups = {kind: [t for t in tasks if t.kind == kind] for kind in ("dated", "rolling", "undated")}
         moved = [t.id for t in tasks if t.id in order.get("all", [])]  # in the order of the file
-        self.roll(groups["rolling"], groups["dated"], moved)
+        finished = [t for t in tasks if (t.done or "").startswith(f"{today}")]  # ticked in the file, by hand or by an agent
+        finished += [self.task(Row(d["kind"], -1, list(d["cells"].values()), list(d["cells"])), d["id"], d["done"]) for d in saved["ticked"] if d["done"].startswith(f"{today}")]
+        self.roll(groups["rolling"], groups["dated"], moved, any(t.kind == "rolling" for t in finished))
         ticks = saved["days"].get(f"{today}", {})
         quick_first = len(tasks) if ticks.get("quick first") else self.config.quick_first
 
@@ -212,7 +217,7 @@ class Tracker:
         calls = {day: [c | {"hours": h} for c in calls if (h := self.hours(c["row"].get("reachable"), day))] for day in (today, tomorrow)}
         return {"today": plan(today, [t for t in is_open if t.due <= today], quick_first),
                 "tomorrow": plan(tomorrow, [t for t in is_open if t.due == tomorrow], self.config.quick_first),
-                "finished": sorted((t for t in tasks if (t.done or "").startswith(f"{today}")), key=lambda t: t.done),
+                "finished": sorted(finished, key=lambda t: t.done),
                 "habits": habits, "calls": [c for c in calls[today] if c["who"] not in ticks.get("called", [])], "calls_tomorrow": calls[tomorrow],
                 "labels": (self.label(today), self.label(tomorrow)), "quick_first": bool(ticks.get("quick first")),
                 "by_hand": f"{today}" in order, "moved": bool(moved), **groups}
@@ -225,13 +230,14 @@ class Tracker:
         except FileNotFoundError:
             saved = {}
         except ValueError:
-            raise ConfigError(f"{self.config.state} is damaged. Delete it: only today's habits and your order are lost") from None
-        return {"days": {}, "order": {}, "window": {}} | saved
+            raise ConfigError(f"{self.config.state} is damaged. Delete it: only today's habits, your order and undoing today's ticks are lost") from None
+        return {"days": {}, "order": {}, "window": {}, "ticked": []} | saved
 
     def save_state(self, saved):
         today = f"{self.today()}"
         saved["days"] = {d: v for d, v in saved["days"].items() if d >= today}  # yesterday's habits are only in the log
         saved["order"] = {d: v for d, v in saved["order"].items() if d >= today}  # "all" sorts after every date
+        saved["ticked"] = [t for t in saved["ticked"] if t["done"] >= today]
         write(self.config.state, json.dumps(saved, ensure_ascii=False, indent=1))
 
     def log(self, action, what, **more):
@@ -258,15 +264,47 @@ class Tracker:
         file.save()
         return t
 
-    def tick(self, key, done=None):
-        """Tick a task, or take the tick back. Without done, it's switched."""
-        t = self.open(key)[1]
-        done = not t.done if done is None else done
-        if done != bool(t.done):
-            stamp = [f"done {self.today()} {datetime.now():%H:%M}"] if done else []
-            self.set_tags(t.id, stamp, ["done"])
-            self.log("done" if done else "undo", t.title, kind="task")
+    def tick(self, key):
+        """Tick a task: its row moves to the archive. Until the day is over, undo puts it back."""
+        file, t = self.open(key)
+        done = t.done or f"{self.today()} {datetime.now():%H:%M}"
+        cells = {c: t.row.get(c) for c in t.row.columns}
+        if t.done:
+            cells["tags"] = ", ".join(tag for tag in t.tags if not tag.startswith("done"))
+        entry = {"id": t.id, "title": t.title, "done": done, "kind": t.kind, "place": file.place(t.row), "cells": cells,
+                 "archived": self.to_archive([(done, t)])[0]}  # first, so nothing is lost if the next step fails
+        file.remove(t.row)
+        file.save()
+        saved = self.state()
+        saved["ticked"].append(entry)
+        self.save_state(saved)
+        self.log("done", t.title, kind="task")
         return t
+
+    def undo(self, key):
+        """Take back a tick of today, by id or exact title: the row goes back to its old place."""
+        saved = self.state()
+        d = next((d for d in reversed(saved["ticked"]) if key in (d["id"], d["title"])), None)
+        if not d:
+            t = self.open(key)[1]
+            if t.done:  # ticked in the file, by hand or by an agent
+                self.set_tags(t.id, drop=["done"])
+                self.log("undo", t.title, kind="task")
+            return t
+        path = self.config.archive
+        lines = path.read_bytes().decode("utf-8").splitlines(keepends=True) if path.exists() else []
+        place = next((n for n, line in enumerate(lines) if line.strip() == d["archived"]), None)
+        if place is None:
+            raise ConfigError(f'"{d["title"]}" was changed in {path} or is gone, so move it back there by hand')
+        file = self.file()
+        rows = file.rows(d["kind"])
+        file.insert(d["kind"], d["cells"], rows[d["place"]] if d["place"] < len(rows) else None)
+        file.save()  # first, so nothing is lost if the next step fails
+        write(path, "".join(lines[:place] + lines[place + 1:]))
+        saved["ticked"].remove(d)
+        self.save_state(saved)
+        self.log("undo", d["title"], kind="task")
+        return self.task(Row(d["kind"], -1, list(d["cells"].values()), list(d["cells"])), d["id"])
 
     def set_priority(self, key, priority):
         t = self.set_tags(key, [] if priority == "normal" else [priority], PRIORITIES)
@@ -362,19 +400,24 @@ class Tracker:
         self.mark(lambda day: day.setdefault("called", []).append(who))
         self.log("done", who, kind="call")
 
+    def to_archive(self, ticked):
+        """Add [(when it was ticked, task)] at the top of the archive. Returns the new lines."""
+        path = self.config.archive
+        text = path.read_bytes().decode("utf-8") if path.exists() else "# Archive\n\n| Done | Task | Next action |\n|---|---|---|\n"
+        top = re.search(r"^\|[-:| ]+\|[ \t]*(\r?\n|\Z)", text, re.M)
+        if not top:
+            raise ConfigError(f"{path} has no table to add to")
+        eol = "\r\n" if "\r\n" in text else "\n"
+        new = [join([done, t.row.get("task"), t.next]) for done, t in ticked]
+        write(path, text[:top.end()] + eol * (not top[1]) + "".join(line + eol for line in new) + text[top.end():])
+        return new
+
     def archive(self):
-        """Move the ticked rows to the archive, newest first. Returns their titles."""
+        """Move rows that got "done" in the file, by hand or by an agent, to the archive. Returns their titles."""
         file = self.file()
         done = sorted((t for t in self.tasks(file) if t.done), key=lambda t: t.done, reverse=True)
         if done:
-            path = self.config.archive
-            text = path.read_bytes().decode("utf-8") if path.exists() else "# Archive\n\n| Done | Task | Next action |\n|---|---|---|\n"
-            top = re.search(r"^\|[-:| ]+\|[ \t]*(\r?\n|\Z)", text, re.M)
-            if not top:
-                raise ConfigError(f"{path} has no table to add to")
-            eol = "\r\n" if "\r\n" in text else "\n"
-            new = "".join(join([t.done[:10], t.row.get("task"), t.next]) + eol for t in done)
-            write(path, text[:top.end()] + new + text[top.end():])  # first, so nothing is lost if the next step fails
+            self.to_archive([(t.done, t) for t in done])  # first, so nothing is lost if the next step fails
             for t in sorted(done, key=lambda t: t.row.line, reverse=True):
                 file.remove(t.row)
             file.save()

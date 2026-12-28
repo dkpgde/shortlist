@@ -163,7 +163,8 @@ class Window:
         if group:
             self.shown.setdefault(group, []).append((t, frame))
         for widget in widgets:
-            widget.bind("<Button-3>", lambda e: self.menu(e, t))
+            if not t.done:
+                widget.bind("<Button-3>", lambda e: self.menu(e, t))
             widget.bind("<ButtonPress-1>", lambda e: self.press(e, t, group))
             widget.bind("<B1-Motion>", self.motion)
             widget.bind("<ButtonRelease-1>", lambda e, tick=widget in (mark, title): self.release(t, tick))
@@ -198,7 +199,7 @@ class Window:
             else:
                 self.do(self.tracker.move, d["group"], t.id, target.id)
         elif tick:
-            self.do(self.tracker.tick, t.id)
+            self.do(self.tracker.undo if t.done else self.tracker.tick, t.id)
 
     # --- Changing a task ---
 
@@ -364,7 +365,7 @@ class Window:
                     self.entry(section, t, kind, True)
         if not any(data[kind] for kind, _ in KINDS):
             self.label(inner, "The list is empty.", "dim")
-        for text, action, on in (("Move ticked tasks to the archive", self.tracker.archive, any(t.done for kind, _ in KINDS for t in data[kind])),
+        for text, action, on in (("Move tasks marked done to the archive", self.tracker.archive, any(t.done for kind, _ in KINDS for t in data[kind])),
                                  ("Back to the automatic order", lambda: self.tracker.automatic("all"), data["moved"])):
             if on:
                 self.label(inner, text, "dim", 9, action=action, pad=(8, 0))
