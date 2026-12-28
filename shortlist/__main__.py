@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import config
 from .config import ConfigError
+from .guide import guide, install_skill
 from .message import STYLES, as_json, message
 from .tracker import MONTHS, Tracker
 
@@ -32,8 +33,9 @@ def init(path, folder):
         text = text.replace(f'"{name}"', json.dumps((folder / name).as_posix(), ensure_ascii=False))
     path.write_text(text, encoding="utf-8")
     print(f"List:     {tasks}\nSettings: {path}\n\nOpen the window with: shortlist\n"
-          f"For your agent, add this line to its AGENTS.md or CLAUDE.md:\n\n"
-          f"My tasks are in {tasks.as_posix()}. Read the notes at the top before changing it, and run `shortlist check` afterwards.")
+          f"So that your agent knows about it, run: shortlist skill\n"
+          f"If your agent has no skills, add this line to its AGENTS.md or CLAUDE.md:\n\n"
+          f"My tasks are in {tasks.as_posix()}. Run `shortlist guide` before working with them.")
 
 
 def main():
@@ -54,12 +56,18 @@ def main():
     sub.add_argument("--tomorrow", action="store_true")
     sub.add_argument("--style", choices=STYLES, default="text")
     sub.add_argument("--json", action="store_true", help="with the ids of the tasks, for buttons")
+    add("guide", "print the guide for AI agents")
+    add("skill", "add a skill to Claude Code and Codex, so they find the guide").add_argument("folder", nargs="?", help="skills folder of another agent")
     sub = add("shortcut", "Windows: add Shortlist to the Start menu")
     sub.add_argument("--login", action="store_true", help="also start it at login")
     given = parser.parse_args()
     try:
         if given.command == "init":
             return init(given.config, given.folder)
+        if given.command == "guide":
+            return print(guide(given.config))
+        if given.command == "skill":
+            return print("\n".join(map(str, install_skill(given.folder))))
         tracker = Tracker(given.config)
         if given.command == "check":
             problems = tracker.check()

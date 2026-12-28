@@ -21,4 +21,4 @@ shortlist = "shortlist.__main__:main"
 packages = ["shortlist"]
 
 [tool.setuptools.package-data]
-shortlist = ["example/*", "*.ico"]
+shortlist = ["example/*", "*.ico", "*.md"]

@@ -1,7 +1,8 @@
 # Tasks
 
 <!--
-Shortlist shows this file as a small window. Notes for whoever edits it, person or AI agent:
+Shortlist shows this file as a small window. Notes for whoever edits it, person or AI agent.
+Agents: `shortlist guide` prints these notes and more.
 
 - One row per task. "Next action" starts with one concrete step that can be done now; only its first
   sentence is shown. Links and background can follow after it.

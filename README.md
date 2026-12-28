@@ -9,7 +9,7 @@ Tell your agent "remind me to renew the train pass tomorrow" and it adds a row t
 <img src="docs/images/window.png" alt="The window with today's tasks, habits and the next call, and tomorrow beside it" width="640">
 
 - **One markdown file, wherever you want it.** Tasks, dates and priorities are all in it, and ticked tasks move to an archive next to it. Edit it in the window, in any editor, or let your agent do it.
-- **Made for agents.** The rules are at the top of the file, so any agent that opens it knows them. `shortlist check` tells it which rows would be misread.
+- **Made for agents.** A small skill leads your agent to `shortlist guide`, which explains the list, the commands and setting up. `shortlist check` tells it which rows would be misread.
 - **Short on purpose.** Three tasks, each with one concrete step. No scores, streaks or overdue counts.
 - **Tasks without a date still come up.** They get your next free day, and move on by themselves when you don't get to them.
 - **Ready for your chat bot.** One command turns the list into a message for Telegram, Discord or anything else.
@@ -35,7 +35,15 @@ shortlist
 shortlist shortcut --login
 ```
 
-`init` also prints a line for your agent's `AGENTS.md` or `CLAUDE.md`, so it knows where the list is. To move in, tell it: "Put my tasks into this list."
+### Your agent
+
+```powershell
+shortlist skill
+```
+
+This adds a skill to Claude Code and Codex, if you have them. For another agent, name its skills folder: `shortlist skill FOLDER`. The skill only says when to run `shortlist guide`, so it stays right after an update. Without skills, add the line that `init` prints to your agent's `AGENTS.md` or `CLAUDE.md`.
+
+Then tell your agent: "Set up Shortlist with me and put my tasks into it."
 
 ## The list
 
@@ -101,6 +109,8 @@ For a second list, use a second settings file: `shortlist --config other.toml`, 
 | `shortlist done "Dentist"` | Tick a task, which moves it to the archive. `undo` puts it back until the day is over |
 | `shortlist archive` | Move tasks marked `done` in the file to the archive |
 | `shortlist message` | Print the list as a chat message |
+| `shortlist guide` | Print the guide for AI agents |
+| `shortlist skill` | Add the skill to Claude Code and Codex |
 | `shortlist shortcut` | Add it to the Start menu (Windows) |
 
 ## Your own bot
@@ -135,7 +145,7 @@ Calls are in the message with the name, even if the window hides it.
 
 ## Uninstall
 
-Delete the Start menu entry (and the one in the Startup folder), run `pip uninstall shortlist-tasks`, and delete `~/.shortlist`. Your list stays where it is.
+Delete the Start menu entry (and the one in the Startup folder), run `pip uninstall shortlist-tasks`, and delete `~/.shortlist` and the folder `shortlist` in your agent's skills folder (`~/.claude/skills`, `~/.codex/skills`). Your list stays where it is.
 
 ## License
 
