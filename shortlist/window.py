@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import messagebox
 
 from .config import ConfigError
-from .tracker import MARKS, MONTHS, PRIORITIES, Tracker
+from .tracker import MARKS, MONTHS, PRIORITIES, Tracker, day_name
 
 WINDOWS = sys.platform == "win32"
 FONT = "Segoe UI" if WINDOWS else "Helvetica"
@@ -207,6 +207,10 @@ class Window:
     def menu(self, event, t):
         menu = tk.Menu(self.root, tearoff=0)
         menu.add_command(label="Edit…", command=lambda: self.edit(t))
+        if t.next_day:
+            menu.add_command(label=f"Move to {t.next_day:%a}, {day_name(t.next_day)}", command=lambda: self.do(self.tracker.postpone, t.id))
+        if t.later and t.later > self.tracker.today():
+            menu.add_command(label="Undo the move", command=lambda: self.do(self.tracker.postpone, t.id, True))
         menu.add_separator()
         self.priority, self.quick = tk.StringVar(value=t.priority), tk.BooleanVar(value=t.quick)  # kept, or the marks vanish
         for name in PRIORITIES:

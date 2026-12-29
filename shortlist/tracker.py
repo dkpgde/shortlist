@@ -72,6 +72,8 @@ class Task:
     when: str = ""
     due: date | None = None
     tags: list = field(default_factory=list)
+    later: date | None = None  # the day it was postponed to
+    next_day: date | None = None  # where postponing would put it
 
     @property
     def kind(self):
@@ -104,6 +106,10 @@ class Task:
     def clock(self):
         found = re.search(CLOCK, self.when)
         return found[0].zfill(5) if found else ""
+
+
+def day_name(day):
+    return f"{MONTHS[day.month - 1]} {day.day}"
 
 
 def task_id(title):
@@ -200,15 +206,24 @@ class Tracker:
                 load[t.due] = load.get(t.due, 0) + (1 if t.quick else 2)
         places = self.config.show - sum(1 for t in dated if t.due and t.due <= day and not t.done)
         open_ones = sorted((t for t in rolling if not t.done), key=lambda t: PRIORITIES.index(t.priority))
-        for t in by_hand(open_ones, order):
-            for d in (day + timedelta(days=n) for n in range(120)):
+        for t in sorted(by_hand(open_ones, order), key=lambda t: not t.later):  # postponed ones have their day already
+            for d in ((t.later or day) + timedelta(days=n) for n in range(120)):
                 # a later day is free with no label, and at most one bigger task or two quick ones due
-                free = places > 0 if d == day else d not in taken and not self.label(d) and load.get(d, 0) <= 2
+                free = d == t.later or (places > 0 if d == day else d not in taken and not self.label(d) and load.get(d, 0) <= 2)
                 if free and not self.closed(t.row.get("not_on"), d):
-                    t.due, t.when = d, f"↻ {MONTHS[d.month - 1]} {d.day}"
+                    t.due, t.when = d, f"↻ {day_name(d)}"
                     taken.add(d)
                     places -= d == day
                     break
+
+    def day_after(self, t):
+        """Where postponing puts a task: the next day it can be done, busy or not. None for appointments and tasks without a day."""
+        day = self.today()
+        if not t.due or t.clock or t.done:
+            return None
+        # a rolling task that only got a later day by itself counts from today
+        after = day if t.kind == "rolling" and t.due != t.later and t.due > day + timedelta(days=1) else max(t.due, day)
+        return next((d for d in (after + timedelta(days=n) for n in range(1, 120)) if not self.closed(t.row.get("not_on"), d)), None)
 
     def load(self):
         """Everything the window and the message show."""
@@ -216,13 +231,21 @@ class Tracker:
         tomorrow, order = today + timedelta(days=1), saved["order"]
         tasks = self.tasks(file)
         groups = {kind: [t for t in tasks if t.kind == kind] for kind in ("dated", "rolling", "undated")}
-        for t in groups["dated"]:  # rolled over: show today; the file keeps the old date, and so do missed appointments
-            if t.due and t.due < today and not t.done and not t.clock:
-                t.when = re.sub(DATE, f"↻ {MONTHS[today.month - 1]} {today.day}", t.when, count=1, flags=re.I)
+        for t in tasks:
+            to, when = saved["later"].get(t.id, ("", ""))  # postponed; no longer counts once the date in the file is changed
+            t.later = date.fromisoformat(to) if to >= f"{today}" and when == t.when and not t.done else None
+            postponed = t.due and t.later and t.later > max(t.due, today)
+            if postponed:
+                t.due = t.later
+            # show the new day, or today if rolled over; the file keeps the old date, and so do missed appointments
+            if t.due and (postponed or t.due < today) and not t.done and not t.clock:
+                t.when = re.sub(DATE, f"↻ {day_name(max(t.due, today))}", t.when, count=1, flags=re.I)
         moved = [t.id for t in tasks if t.id in order.get("all", [])]  # in the order of the file
         finished = [t for t in tasks if (t.done or "").startswith(f"{today}")]  # ticked in the file, by hand or by an agent
         finished += [self.task(Row(d["kind"], -1, list(d["cells"].values()), list(d["cells"])), d["id"], d["done"]) for d in saved["ticked"] if d["done"].startswith(f"{today}")]
         self.roll(groups["rolling"], groups["dated"], moved)
+        for t in tasks:
+            t.next_day = self.day_after(t)
         ticks = saved["days"].get(f"{today}", {})
         quick_first = len(tasks) if ticks.get("quick first") else self.config.quick_first
 
@@ -249,12 +272,13 @@ class Tracker:
             saved = {}
         except ValueError:
             raise ConfigError(f"{self.config.state} is damaged. Delete it: only today's habits, your order and undoing today's ticks are lost") from None
-        return {"days": {}, "order": {}, "window": {}, "ticked": []} | saved
+        return {"days": {}, "order": {}, "later": {}, "window": {}, "ticked": []} | saved
 
     def save_state(self, saved):
         today = f"{self.today()}"
         saved["days"] = {d: v for d, v in saved["days"].items() if d >= today}  # yesterday's habits are only in the log
         saved["order"] = {d: v for d, v in saved["order"].items() if d >= today}  # "all" sorts after every date
+        saved["later"] = {i: v for i, v in saved["later"].items() if v[0] >= today}
         saved["ticked"] = [t for t in saved["ticked"] if t["done"] >= today]
         write(self.config.state, json.dumps(saved, ensure_ascii=False, indent=1))
 
@@ -331,6 +355,19 @@ class Tracker:
     def set_quick(self, key, quick):
         self.set_tags(key, ["quick"] if quick else [], ["quick"])
 
+    def postpone(self, key, back=False):
+        """Move a task, by id or exact title, to the next day it can be done, or take that back. The file keeps its date."""
+        data = self.load()
+        t = next((t for kind in ("dated", "rolling") for t in data[kind] if key in (t.id, t.title)), None)
+        if not t or not back and not t.next_day:
+            raise ConfigError("This task can't be postponed. Change its date with Edit")
+        saved = self.state()
+        saved["later"].pop(t.id, None)
+        if not back:
+            saved["later"][t.id] = [f"{t.next_day}", t.row.get("when") if t.kind == "dated" else ""]
+        self.save_state(saved)
+        self.log("postpone undone" if back else "postpone", t.title, kind="task", **({} if back else {"to": f"{t.next_day}"}))
+
     def edit(self, key, kind, title, next_action, when=""):
         """Change a task, or add one if key is None. A new kind moves it to that table."""
         title = " ".join(title.split())
@@ -357,6 +394,7 @@ class Tracker:
         if t:
             saved, new = self.state(), task_id(plain(title))
             saved["order"] = {d: [new if i == t.id else i for i in ids] for d, ids in saved["order"].items()}
+            saved["later"] = {new if i == t.id else i: v for i, v in saved["later"].items()}
             self.save_state(saved)
         else:
             self.log("add", title, kind="task")

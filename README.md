@@ -75,7 +75,7 @@ Only the first sentence of "Next action" is shown, so links and background can f
 ## The window
 
 - **Click** a task to tick it. Its row moves to the archive right away. It stays visible under Today until the day is over, and another click puts it back.
-- **Right-click** it to edit it, change its priority or mark it as quick. **+** adds one.
+- **Right-click** it to edit it, postpone it to the next day, change its priority or mark it as quick. Postponing skips the days under `Not on` and leaves the date in the file alone. **+** adds one.
 - **Drag** it to change the order. Under Today or Tomorrow that counts for the day; under All it moves the row in the file and stays.
 - **All** shows the whole list.
 - 📌 keeps the window above others, ▴ shrinks it to one line. Drag it by its top edge.
