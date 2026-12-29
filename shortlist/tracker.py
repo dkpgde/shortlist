@@ -14,6 +14,8 @@ PRIORITIES = ("high", "normal", "low")
 MARKS = {"high": "▲ ", "low": "▽ ", "normal": ""}
 CLOCK = r"\d{1,2}:\d\d"
 HOURS = rf"({CLOCK})\s*[–-]\s*({CLOCK})"
+MONTH = rf"\b(?:{'|'.join(MONTHS)})[a-z]*"
+DATE = rf"\b\d{{4}}-\d\d-\d\d\b|{MONTH}\.? \d{{1,2}}\b(?:,? \d{{4}}\b)?|\b\d{{1,2}}\.? {MONTH}(?: \d{{4}}\b)?"
 
 
 # --- Reading cells ---
@@ -201,6 +203,9 @@ class Tracker:
         tomorrow, order = today + timedelta(days=1), saved["order"]
         tasks = self.tasks(file)
         groups = {kind: [t for t in tasks if t.kind == kind] for kind in ("dated", "rolling", "undated")}
+        for t in groups["dated"]:  # rolled over: show today; the file keeps the old date, and so do missed appointments
+            if t.due and t.due < today and not t.done and not t.clock:
+                t.when = re.sub(DATE, f"↻ {MONTHS[today.month - 1]} {today.day}", t.when, count=1, flags=re.I)
         moved = [t.id for t in tasks if t.id in order.get("all", [])]  # in the order of the file
         finished = [t for t in tasks if (t.done or "").startswith(f"{today}")]  # ticked in the file, by hand or by an agent
         finished += [self.task(Row(d["kind"], -1, list(d["cells"].values()), list(d["cells"])), d["id"], d["done"]) for d in saved["ticked"] if d["done"].startswith(f"{today}")]

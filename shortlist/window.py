@@ -230,7 +230,7 @@ class Window:
         kind = tk.StringVar(form, t.kind if t else "dated")
         title.insert(0, t.row.get("task") if t else "")
         following.insert("1.0", t.next if t else "")
-        when.insert(0, t.when if t and t.kind == "dated" else f"{MONTHS[day.month - 1]} {day.day}")
+        when.insert(0, t.row.get("when") if t and t.kind == "dated" else f"{MONTHS[day.month - 1]} {day.day}")
 
         def text(words, color="dim"):
             return tk.Label(form, text=words, fg=colors[color], bg=colors["card"], font=(FONT, 9), anchor="w", justify="left", wraplength=px(330))
