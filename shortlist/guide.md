@@ -10,7 +10,7 @@ Needed if there are no settings yet, or the list still has the example tasks.
 
 1. No settings: ask which folder the list should be in, then run `shortlist init FOLDER`.
 2. Replace the example rows with the user's own tasks, habits and calls, as under "Move tasks in".
-3. Ask which weekdays are taken, by work for example, and which holidays apply. Enter them under `[week]`, `[dates]` and `holidays` in the settings: rolling tasks only go on free days.
+3. Ask which weekdays are taken, by work for example, and which holidays apply. Enter them under `[week]`, `[dates]` (a vacation is one line, `"2027-02-01 to 2027-02-12" = ""`) and `holidays` in the settings: rolling tasks only go on free days.
 4. Offer the rest, and do what the user agrees to: `shortlist skill` (so agents find this guide by themselves) and, on Windows, `shortlist shortcut --login` (Start menu, and start at login).
 5. Open the window with `shortlist`. The command runs until the window is closed, so start it in the background.
 

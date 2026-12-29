@@ -2,7 +2,7 @@
 import os
 import re
 import tomllib
-from datetime import date, time
+from datetime import date, time, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,6 +30,15 @@ def find(path=None):
     return Path(path or os.environ.get("SHORTLIST_CONFIG") or HOME).expanduser().resolve()
 
 
+def days(text):
+    """Every day in "2027-01-31" or "2027-02-01 to 2027-02-12"."""
+    first, *last = (date.fromisoformat(part.strip()) for part in text.split(" to "))
+    count = ((last or [first])[0] - first).days + 1
+    if len(last) > 1 or count < 1:
+        raise ValueError
+    return [first + timedelta(n) for n in range(count)]
+
+
 def load(path=None):
     path = find(path)
     try:
@@ -48,10 +57,11 @@ def load(path=None):
     try:
         for name in ("day_starts", "rolling_until"):
             settings[name] = time.fromisoformat(settings[name])
-        settings["dates"] = {date.fromisoformat(day): label for day, label in settings["dates"].items()}
+        spans = sorted(settings["dates"].items(), key=lambda item: " to " not in item[0])  # single days last, so they win
+        settings["dates"] = {day: label for text, label in spans for day in days(text)}
         settings["holidays"] = {re.fullmatch(r"(\d\d\d\d-)?\d\d-\d\d", day)[0] for day in settings["holidays"]}
     except (TypeError, ValueError):
-        raise ConfigError(f'{path}: times look like "05:00", dates like "2027-01-31", holidays like "12-25"') from None
+        raise ConfigError(f'{path}: times look like "05:00", dates like "2027-01-31" or "2027-02-01 to 2027-02-12", holidays like "12-25"') from None
     if wrong := settings["week"].keys() - set(WEEKDAYS):
         raise ConfigError(f"{path}: unknown day {', '.join(sorted(wrong))} under [week]; use {', '.join(WEEKDAYS)}")
     return SimpleNamespace(path=path, **settings)

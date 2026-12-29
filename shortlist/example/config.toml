@@ -23,10 +23,11 @@ Wed = "Work day"
 Thu = "Work day"
 Fri = "Work day"
 
-# Single days that differ from the week. "" is a free day.
+# Days that differ from the week. "" is a free day. Inside a longer stretch, a single day wins.
 [dates]
 # "2027-01-04" = ""
 # "2027-01-09" = "Moving house"
+# "2027-02-01 to 2027-02-12" = ""    # vacation
 
 # What the tables and columns are called in your list, if not like in the example:
 # [headings]
