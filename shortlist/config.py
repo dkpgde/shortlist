@@ -10,7 +10,7 @@ HOME = Path.home() / ".shortlist" / "config.toml"
 WEEKDAYS = "Mon Tue Wed Thu Fri Sat Sun".split()
 DEFAULTS = {
     "list": "tasks.md", "archive": "archive.md", "state": "state.json", "log": "log.jsonl",
-    "day_starts": "05:00", "show": 3, "quick_first": 2, "rolling_until": "17:00", "hide_callers": True,
+    "day_starts": "05:00", "show": 3, "quick_first": 2, "hide_callers": True,
     "holidays": [], "week": {}, "dates": {},
     # what the tables and their columns are called in the list
     "headings": {"dated": "Dated", "rolling": "Rolling", "undated": "No date", "habits": "Habits", "calls": "Calls"},
@@ -55,8 +55,7 @@ def load(path=None):
     for name in ("list", "archive", "state", "log"):
         settings[name] = path.parent / Path(settings[name]).expanduser() if settings[name] else None
     try:
-        for name in ("day_starts", "rolling_until"):
-            settings[name] = time.fromisoformat(settings[name])
+        settings["day_starts"] = time.fromisoformat(settings["day_starts"])
         spans = sorted(settings["dates"].items(), key=lambda item: " to " not in item[0])  # single days last, so they win
         settings["dates"] = {day: label for text, label in spans for day in days(text)}
         settings["holidays"] = {re.fullmatch(r"(\d\d\d\d-)?\d\d-\d\d", day)[0] for day in settings["holidays"]}

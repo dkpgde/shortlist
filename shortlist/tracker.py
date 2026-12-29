@@ -186,8 +186,6 @@ class Tracker:
                 due = max(t.due, day)  # what is still open takes up today
                 load[due] = load.get(due, 0) + (1 if t.quick else 2)
         taken = {day} if one_done else set()
-        if datetime.now().time() >= self.config.rolling_until or datetime.now().date() != day:
-            taken.add(day)  # too late to start one today
         open_ones = sorted((t for t in rolling if not t.done), key=lambda t: PRIORITIES.index(t.priority))
         for t in by_hand(open_ones, order):
             for d in (day + timedelta(days=n) for n in range(120)):
