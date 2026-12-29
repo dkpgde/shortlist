@@ -183,6 +183,13 @@ class Tracker:
         tags = split_tags(row.get("tags")) + ([f"done {done}"] if done else [])
         return Task(row, key, plain(row.get("task")), row.get("next"), when, parse_when(when, self.today()), tags)
 
+    def closed(self, text, day):
+        """Whether a "Not on" cell like "Sundays, holidays, before 07:00, after 19:00" rules out the day, or for today this moment."""
+        times = {word.lower(): clock.zfill(5) for word, clock in re.findall(rf"\b(before|after) ({CLOCK})", text, re.I)}
+        now = f"{datetime.now():%H:%M}"
+        return self.on(text, day) or bool(times) and day == self.today() and not (
+            times.get("before", f"{self.config.day_starts:%H:%M}") <= now < times.get("after", "24:00"))
+
     def roll(self, rolling, dated, order):
         """Fill the free places under Today with rolling tasks, on any day. The others get the next free days, one a day.
         Nothing is saved, so what isn't done moves on by itself."""
@@ -197,7 +204,7 @@ class Tracker:
             for d in (day + timedelta(days=n) for n in range(120)):
                 # a later day is free with no label, and at most one bigger task or two quick ones due
                 free = places > 0 if d == day else d not in taken and not self.label(d) and load.get(d, 0) <= 2
-                if free and not self.on(t.row.get("not_on"), d):
+                if free and not self.closed(t.row.get("not_on"), d):
                     t.due, t.when = d, f"↻ {MONTHS[d.month - 1]} {d.day}"
                     taken.add(d)
                     places -= d == day
@@ -453,7 +460,7 @@ class Tracker:
                 if len(row.cells) > len(row.columns):
                     problems.append((row.line + 1, "more cells than columns; write a | inside a cell as \\|"))
                 for column in ("on", "not_on", "reachable"):
-                    if (text := row.get(column)) and not weekdays(text) and "holiday" not in text.lower():
+                    if (text := row.get(column)) and not weekdays(text) and "holiday" not in text.lower() and not (column == "not_on" and re.search(rf"\b(before|after) {CLOCK}", text, re.I)):
                         problems.append((row.line + 1, f'no weekday in "{text}"'))
                 if kind == "calls" and not re.search(HOURS, row.get("reachable")):
                     problems.append((row.line + 1, "no opening hours like 09:00–12:00"))

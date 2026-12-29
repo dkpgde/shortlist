@@ -4,6 +4,7 @@ import socket
 import sys
 import threading
 import tkinter as tk
+from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
 
@@ -83,7 +84,7 @@ class Window:
 
     def signature(self):
         config = self.tracker.config
-        return [p.stat().st_mtime if p.exists() else 0 for p in (config.list, config.state)] + [self.tracker.today()]
+        return [p.stat().st_mtime if p.exists() else 0 for p in (config.list, config.state)] + [self.tracker.today(), datetime.now().hour, datetime.now().minute // 30]  # each half hour, for tasks with hours
 
     def watch(self):
         if self.knocks:

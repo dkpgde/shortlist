@@ -65,7 +65,7 @@ Then tell your agent: "Set up Shortlist with me and put my tasks into it."
 | Table | What it's for |
 |---|---|
 | Dated | Tasks for a day. `Jan 12`, `2027-01-12`, or with a time for an appointment |
-| Rolling | Tasks for whenever there's time |
+| Rolling | Tasks for whenever there's time. `Not on` keeps one back when it can't be done: `Sundays, holidays, before 07:00, after 19:00` |
 | No date | Everything else. Only shown under All |
 | Habits | What comes back every day or on some weekdays. The tag `count` counts instead of ticking |
 | Calls | One number at a time, only while someone can be reached |
