@@ -92,7 +92,7 @@ Only the first sentence of "Next action" is shown, so links and background can f
 
 This is an opinion, not science. `quick_first` changes how many quick tasks come first, and your own order always wins. If you drag a task under All, the ones it passes keep the order they have there too.
 
-A rolling task goes on a day with nothing under `[week]` or `[dates]` in the settings, and with at most one bigger task or two quick ones due. One rolling task a day.
+Rolling tasks, marked ↻, fill the places under Today that nothing due takes up, on any day, and stay below what is due unless they have high priority. The others get the next days with nothing under `[week]` or `[dates]` in the settings and at most one bigger task or two quick ones due, one a day.
 
 ## Settings
 

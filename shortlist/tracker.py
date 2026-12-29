@@ -91,6 +91,11 @@ class Task:
         return "high" if "high" in self.tags else "low" if "low" in self.tags else "normal"
 
     @property
+    def marks(self):
+        """What stands before the title: ↻ if it's only there because there's time, and the priority."""
+        return "↻ " * (self.kind == "rolling") + MARKS[self.priority]
+
+    @property
     def done(self):
         """When it was ticked: "2027-01-31 18:20". None if it's open."""
         return next((t[5:] or "?" for t in self.tags if re.match(r"done\b", t)), None)
@@ -112,11 +117,12 @@ def split_tags(text):
 def arrange(tasks, day, quick_first):
     """The automatic order of one day. The README explains it."""
     fixed = sorted((t for t in tasks if t.clock and t.due == day), key=lambda t: t.clock)
-    others = sorted((t for t in tasks if t not in fixed), key=lambda t: (t.due != day, t.due))  # today's first, in the order of the file
+    spare = sorted((t for t in tasks if t.kind == "rolling" and t.priority != "high"), key=lambda t: t.priority == "low")  # never before what is due
+    others = sorted((t for t in tasks if t not in fixed + spare), key=lambda t: (t.due != day, t.due))  # today's first, in the order of the file
     high, rest, low = ([t for t in others if t.priority == p] for p in PRIORITIES)
     start = [t for t in rest if t.quick][:quick_first] + [t for t in rest if not t.quick][:1]
     start += sorted((t for t in rest if t.due < day and t not in start), key=lambda t: t.due)[:1]  # waiting longest
-    return fixed + high + start + [t for t in rest if t not in start] + low
+    return fixed + high + start + [t for t in rest if t not in start] + low + spare
 
 
 def by_hand(tasks, order):
@@ -177,22 +183,24 @@ class Tracker:
         tags = split_tags(row.get("tags")) + ([f"done {done}"] if done else [])
         return Task(row, key, plain(row.get("task")), row.get("next"), when, parse_when(when, self.today()), tags)
 
-    def roll(self, rolling, dated, order, one_done):
-        """Give each rolling task the next free day, one a day. Nothing is saved, so what isn't done moves on by itself."""
+    def roll(self, rolling, dated, order):
+        """Fill the free places under Today with rolling tasks, on any day. The others get the next free days, one a day.
+        Nothing is saved, so what isn't done moves on by itself."""
         day = self.today()
-        load = {}
+        load, taken = {}, set()
         for t in dated:
             if t.due and not t.done:
-                due = max(t.due, day)  # what is still open takes up today
-                load[due] = load.get(due, 0) + (1 if t.quick else 2)
-        taken = {day} if one_done else set()
+                load[t.due] = load.get(t.due, 0) + (1 if t.quick else 2)
+        places = self.config.show - sum(1 for t in dated if t.due and t.due <= day and not t.done)
         open_ones = sorted((t for t in rolling if not t.done), key=lambda t: PRIORITIES.index(t.priority))
         for t in by_hand(open_ones, order):
             for d in (day + timedelta(days=n) for n in range(120)):
-                # free: no label, and at most one bigger task or two quick ones due
-                if d not in taken and not self.label(d) and load.get(d, 0) <= 2 and not self.on(t.row.get("not_on"), d):
+                # a later day is free with no label, and at most one bigger task or two quick ones due
+                free = places > 0 if d == day else d not in taken and not self.label(d) and load.get(d, 0) <= 2
+                if free and not self.on(t.row.get("not_on"), d):
                     t.due, t.when = d, f"↻ {MONTHS[d.month - 1]} {d.day}"
                     taken.add(d)
+                    places -= d == day
                     break
 
     def load(self):
@@ -207,7 +215,7 @@ class Tracker:
         moved = [t.id for t in tasks if t.id in order.get("all", [])]  # in the order of the file
         finished = [t for t in tasks if (t.done or "").startswith(f"{today}")]  # ticked in the file, by hand or by an agent
         finished += [self.task(Row(d["kind"], -1, list(d["cells"].values()), list(d["cells"])), d["id"], d["done"]) for d in saved["ticked"] if d["done"].startswith(f"{today}")]
-        self.roll(groups["rolling"], groups["dated"], moved, any(t.kind == "rolling" for t in finished))
+        self.roll(groups["rolling"], groups["dated"], moved)
         ticks = saved["days"].get(f"{today}", {})
         quick_first = len(tasks) if ticks.get("quick first") else self.config.quick_first
 

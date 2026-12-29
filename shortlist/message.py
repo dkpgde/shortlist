@@ -10,7 +10,7 @@ Each task has an id for a button; Tracker(source="bot").tick(id) ticks it and mo
 import html
 import re
 
-from .tracker import MARKS, Tracker
+from .tracker import Tracker
 
 STYLES = {"text": (str, "{}"), "html": (lambda t: html.escape(t, quote=False), "<b>{}</b>"),
           "markdown": (lambda t: re.sub(r"([\\*_~`|>\[\]])", r"\\\1", t), "**{}**")}
@@ -27,7 +27,7 @@ def message(tomorrow=False, style="text", tracker=None):
 
     lines = [title(("🗓 Tomorrow" if tomorrow else "📋 Today") + (f" · {label}" if label else "")), ""]
     for n, t in enumerate(shown, 1):
-        lines += [f"{n}. {MARKS[t.priority]}{title(t.title)}" + (f" · {t.clock}" if t.clock else "")] + ([f"    {safe(t.step)}"] if t.step else [])
+        lines += [f"{n}. {t.marks}{title(t.title)}" + (f" · {t.clock}" if t.clock else "")] + ([f"    {safe(t.step)}"] if t.step else [])
     if not shown:
         lines.append("Nothing planned." if tomorrow else "Nothing is due.")
     if len(due) > len(shown):

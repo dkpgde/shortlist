@@ -154,7 +154,7 @@ class Window:
         at = f"{t.done[11:]} · " if t.done and t.done[11:] else ""
         when = "" if t.done else t.when if show_when else t.clock
         when = f"{when} · " if when else ""
-        title = self.label(line, f"{'' if t.done else MARKS[t.priority]}{at}{when}{t.title}", "dim" if t.done or t.priority == "low" else "text",
+        title = self.label(line, f"{'' if t.done else MARKS[t.priority] if show_when else t.marks}{at}{when}{t.title}", "dim" if t.done or t.priority == "low" else "text",
                            bold=not t.done, strike=bool(t.done), wrap=24)
         title.configure(cursor="hand2")
         widgets = [mark, title]
