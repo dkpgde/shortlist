@@ -52,6 +52,9 @@ def main():
     add("archive", "move tasks that were marked done in the file to the archive")
     for name, text in (("done", "tick a task, which moves it to the archive"), ("undo", "take back a tick of today")):
         add(name, text).add_argument("task", help="its id (from message --json) or exact name")
+    sub = add("postpone", "move a task to the next day it can be done; its date in the file stays")
+    sub.add_argument("task", help="its id (from message --json) or exact name")
+    sub.add_argument("--undo", action="store_true", help="take that back")
     sub = add("message", "print the list as a chat message")
     sub.add_argument("--tomorrow", action="store_true")
     sub.add_argument("--style", choices=STYLES, default="text")
@@ -77,6 +80,8 @@ def main():
             print("\n".join(tracker.archive()) or "Nothing is marked done.")
         elif given.command in ("done", "undo"):
             print((tracker.tick if given.command == "done" else tracker.undo)(given.task).title)
+        elif given.command == "postpone":
+            print(tracker.postpone(given.task, given.undo))
         elif given.command == "message":
             text = (json.dumps(as_json(given.tomorrow, given.style, tracker), ensure_ascii=False, indent=1) if given.json
                     else message(given.tomorrow, given.style, tracker)[0])

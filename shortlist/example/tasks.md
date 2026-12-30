@@ -7,6 +7,7 @@ Agents: `shortlist guide` prints these notes and more.
 - One row per task. "Next action" starts with one concrete step that can be done now; only its first
   sentence is shown. Links and background can follow after it.
 - Dated: "When" is "Jan 31", "2027-01-31" or, for an appointment, "Jan 31, 10:15". Keep it sorted by date.
+  With "each month" ("Feb 1, each month"), a tick archives a copy and the row stays, with the next month.
 - Rolling: tasks for whenever there's time. They get a free day by themselves, so don't give them a date.
   The top row goes first. "Not on" can be "Sundays, holidays, before 07:00, after 19:00"; use full or half hours.
 - No date: everything else. It only shows under All.

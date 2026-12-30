@@ -64,7 +64,7 @@ Then tell your agent: "Set up Shortlist with me and put my tasks into it."
 
 | Table | What it's for |
 |---|---|
-| Dated | Tasks for a day. `Jan 12`, `2027-01-12`, or with a time for an appointment |
+| Dated | Tasks for a day. `Jan 12`, `2027-01-12`, or with a time for an appointment. With `each month` after the date, a tick moves the task to the next month |
 | Rolling | Tasks for whenever there's time. `Not on` keeps one back when it can't be done: `Sundays, holidays, before 07:00, after 19:00` |
 | No date | Everything else. Only shown under All |
 | Habits | What comes back every day or on some weekdays. The tag `count` counts instead of ticking |
@@ -107,6 +107,7 @@ For a second list, use a second settings file: `shortlist --config other.toml`, 
 | `shortlist` | Open the window, or bring it to the front |
 | `shortlist check` | Find rows that would be ignored or misread |
 | `shortlist done "Dentist"` | Tick a task, which moves it to the archive. `undo` puts it back until the day is over |
+| `shortlist postpone "Renew the train pass"` | Move a task to the next day it can be done. `--undo` takes that back |
 | `shortlist archive` | Move tasks marked `done` in the file to the archive |
 | `shortlist message` | Print the list as a chat message |
 | `shortlist guide` | Print the guide for AI agents |
@@ -122,7 +123,7 @@ shortlist message --style html
 shortlist message --tomorrow --json
 ```
 
-The styles are `text`, `html` (Telegram) and `markdown` (Discord). `--json` adds the id of every task in the message, for buttons; `shortlist done ID` ticks it. In Python:
+The styles are `text`, `html` (Telegram) and `markdown` (Discord). `--json` adds the id of every task in the message, for buttons; `shortlist done ID` ticks it and `shortlist postpone ID` moves it to its `next_day`. In Python:
 
 ```python
 from shortlist.message import message
@@ -138,7 +139,7 @@ Calls are in the message with the name, even if the window hides it.
 
 ## Good to know
 
-- The window writes to the list. It reads the file again before every change and only replaces the rows concerned, but there's no undo for a deleted task. Keep the folder in git or a synced drive if that matters to you.
+- The window writes to the list. It reads the file again before every change and only replaces the rows concerned, but there's no undo for a deleted task; its row is still in the log. Keep the folder in git or a synced drive if that matters to you.
 - The first priority or "quick" in a table without a "Tags" column adds that column.
 - If your agent renames a task, a place you gave it by hand is forgotten.
 - Today's habits and ticks, your order and the window's place are in `state.json`; every tick with its time is in `log.jsonl`. Both are next to the settings and stay on your computer. `log = ""` turns the log off.

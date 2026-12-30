@@ -35,6 +35,7 @@ These notes are also at the top of a list made by `shortlist init`. Tables and c
 - **"What's due?"** Run `shortlist message`, or `shortlist message --tomorrow`. It has the same order as the window; the file doesn't.
 - **"Tomorrow", "Friday":** write the date itself. A day starts at `day_starts` in the settings (05:00 by default), so at 2 in the morning "today" is still the day before.
 - **"It's done":** run `shortlist done "Task"` with the exact name. If something follows from it, add that as a new row.
+- **"Not today":** `shortlist postpone "Task"` moves it to the next day it can be done and leaves its date alone; `--undo` takes that back. For another day, change the date.
 - **"I'm not doing that any more":** delete the row. The archive is for finished tasks.
 - **Same task, new name:** the place the user dragged it to is lost, so rename only when it helps.
 - **Habits and calls** are ticked in the window. You can change their rows, but there is no command to tick them. `state.json` belongs to the window.
@@ -47,4 +48,4 @@ The comments in the settings file explain every setting. In paths, use `/`. The 
 
 ## A chat bot
 
-`shortlist message --style html --json` prints the text and the id of every task in it, for buttons; `shortlist done ID` ticks one. Styles: `text`, `html` (Telegram), `markdown` (Discord). Sending is up to the user's bot. From Python, see the top of `shortlist/message.py`.
+`shortlist message --style html --json` prints the text and the id of every task in it, for buttons; `shortlist done ID` ticks one and `shortlist postpone ID` moves it to its `next_day` (null if it can't be postponed). Styles: `text`, `html` (Telegram), `markdown` (Discord). Sending is up to the user's bot. From Python, see the top of `shortlist/message.py`.

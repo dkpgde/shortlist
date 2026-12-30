@@ -45,4 +45,5 @@ def message(tomorrow=False, style="text", tracker=None):
 def as_json(tomorrow=False, style="text", tracker=None):
     """For bots that aren't written in Python."""
     text, tasks = message(tomorrow, style, tracker)
-    return {"text": text, "tasks": [{"id": t.id, "title": t.title, "step": t.step, "when": t.when, "quick": t.quick, "priority": t.priority} for t in tasks]}
+    return {"text": text, "tasks": [{"id": t.id, "title": t.title, "step": t.step, "when": t.when, "quick": t.quick, "priority": t.priority,
+                                     "next_day": t.next_day and f"{t.next_day}"} for t in tasks]}  # next_day: where postponing puts it

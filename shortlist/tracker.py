@@ -1,4 +1,5 @@
 """What is due, in which order, and every change to it. The window, the commands and the message all use this."""
+import calendar
 import hashlib
 import json
 import re
@@ -49,6 +50,19 @@ def parse_when(when, today):
         except ValueError:  # February 29
             pass
     return min(near, key=lambda d: abs((d - today).days - 90), default=None)  # rather ahead than behind
+
+
+def next_month(when, due):
+    """A "When" cell one month later, written the same way. The 31st becomes the last day of a shorter month."""
+    year, month = due.year + due.month // 12, due.month % 12 + 1
+    day = date(year, month, min(due.day, calendar.monthrange(year, month)[1]))
+
+    def later(found):
+        if re.match(r"\d{4}-", found[0]):
+            return f"{day}"
+        text = re.sub(r"\b\d{4}\b", f"{year}", re.sub(MONTH, MONTHS[month - 1], found[0], flags=re.I))
+        return re.sub(r"\b\d{1,2}\b", f"{day.day}", text, count=1)
+    return re.sub(DATE, later, when, count=1, flags=re.I)
 
 
 def weekdays(text):
@@ -258,7 +272,7 @@ class Tracker:
         calls = {day: [c | {"hours": h} for c in calls if (h := self.hours(c["row"].get("reachable"), day))] for day in (today, tomorrow)}
         return {"today": plan(today, [t for t in is_open if t.due <= today], quick_first),
                 "tomorrow": plan(tomorrow, [t for t in is_open if t.due == tomorrow], self.config.quick_first),
-                "finished": sorted(finished, key=lambda t: t.done),
+                "finished": sorted(finished, key=lambda t: (t.done[11:] < f"{self.config.day_starts:%H:%M}", t.done)),  # after midnight comes last
                 "habits": habits, "calls": [c for c in calls[today] if c["who"] not in ticks.get("called", [])], "calls_tomorrow": calls[tomorrow],
                 "labels": (self.label(today), self.label(tomorrow)), "quick_first": bool(ticks.get("quick first")),
                 "by_hand": f"{today}" in order, "moved": bool(moved), **groups}
@@ -307,7 +321,7 @@ class Tracker:
         return t
 
     def tick(self, key):
-        """Tick a task: its row moves to the archive. Until the day is over, undo puts it back."""
+        """Tick a task: its row moves to the archive. Until the day is over, undo puts it back. A monthly one stays, with the next month."""
         file, t = self.open(key)
         done = t.done or f"{self.today()} {datetime.now():%H:%M}"
         cells = {c: t.row.get(c) for c in t.row.columns}
@@ -315,13 +329,22 @@ class Tracker:
             cells["tags"] = ", ".join(tag for tag in t.tags if not tag.startswith("done"))
         entry = {"id": t.id, "title": t.title, "done": done, "kind": t.kind, "place": file.place(t.row), "cells": cells,
                  "archived": self.to_archive([(done, t)])[0]}  # first, so nothing is lost if the next step fails
-        file.remove(t.row)
+        entry["next"] = self.close(file, t)
         file.save()
         saved = self.state()
         saved["ticked"].append(entry)
         self.save_state(saved)
         self.log("done", t.title, kind="task")
         return t
+
+    def close(self, file, t):
+        """Take a finished task out of the list, or move one with "each month" to the next month. Returns its new date, if any."""
+        if "each month" not in t.when.lower() or not t.due:
+            file.remove(t.row)
+            return None
+        when = next_month(t.when, t.due)
+        file.update(t.row, {"when": when, "tags": ", ".join(tag for tag in t.tags if not tag.startswith("done"))})
+        return when
 
     def undo(self, key):
         """Take back a tick of today, by id or exact title: the row goes back to its old place."""
@@ -340,7 +363,11 @@ class Tracker:
             raise ConfigError(f'"{d["title"]}" was changed in {path} or is gone, so move it back there by hand')
         file = self.file()
         rows = file.rows(d["kind"])
-        file.insert(d["kind"], d["cells"], rows[d["place"]] if d["place"] < len(rows) else None)
+        monthly = next((t.row for t in self.tasks(file) if d.get("next") and t.title == d["title"] and t.when == d["next"]), None)
+        if monthly:
+            file.update(monthly, d["cells"])
+        else:
+            file.insert(d["kind"], d["cells"], rows[d["place"]] if d["place"] < len(rows) else None)
         file.save()  # first, so nothing is lost if the next step fails
         write(path, "".join(lines[:place] + lines[place + 1:]))
         saved["ticked"].remove(d)
@@ -367,6 +394,7 @@ class Tracker:
             saved["later"][t.id] = [f"{t.next_day}", t.row.get("when") if t.kind == "dated" else ""]
         self.save_state(saved)
         self.log("postpone undone" if back else "postpone", t.title, kind="task", **({} if back else {"to": f"{t.next_day}"}))
+        return t.title if back else f"{t.title}: {t.next_day:%a}, {day_name(t.next_day)}"
 
     def edit(self, key, kind, title, next_action, when=""):
         """Change a task, or add one if key is None. A new kind moves it to that table."""
@@ -401,9 +429,9 @@ class Tracker:
 
     def delete(self, key):
         file, t = self.open(key)
+        self.log("delete", t.title, kind="task", row=file.lines[t.row.line].strip())  # the whole row, so it can be put back
         file.remove(t.row)
         file.save()
-        self.log("delete", t.title, kind="task")
 
     def move(self, group, key, target):
         """Put a task where another one is now, both by id. In "today" or "tomorrow" that counts for the day; in a table it moves the row for good."""
@@ -475,7 +503,7 @@ class Tracker:
         if done:
             self.to_archive([(t.done, t) for t in done])  # first, so nothing is lost if the next step fails
             for t in sorted(done, key=lambda t: t.row.line, reverse=True):
-                file.remove(t.row)
+                self.close(file, t)
             file.save()
         return [t.title for t in done]
 

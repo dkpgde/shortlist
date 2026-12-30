@@ -4,7 +4,7 @@ import socket
 import sys
 import threading
 import tkinter as tk
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import messagebox
 
@@ -310,7 +310,8 @@ class Window:
         elif any(t.quick for t in due) and not all(t.quick for t in due):
             label(frame, "All quick ones first: on" if data["quick_first"] else "All quick ones first", "dim", 8, action=tracker.quick_first, pad=(4, 0))
         for t in data["finished"]:
-            self.entry(frame, t)
+            if t.due != tracker.today() + timedelta(days=1):
+                self.entry(frame, t)
         if data["habits"]:
             frame = self.card(parent, "Habits")
             for h in data["habits"]:  # a count goes up with a click and down with a right-click; no "0", which would read as a verdict
@@ -331,6 +332,9 @@ class Window:
             self.entry(frame, t, "tomorrow")
         if not data["tomorrow"]:
             self.label(frame, "Nothing planned.", "dim")
+        for t in data["finished"]:
+            if t.due == self.tracker.today() + timedelta(days=1):
+                self.entry(frame, t)
         if data["calls_tomorrow"]:
             frame = self.card(parent, "Calls tomorrow", "second")
             for call in data["calls_tomorrow"]:
