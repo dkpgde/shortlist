@@ -17,13 +17,23 @@ WIDTH = 330
 KINDS = (("dated", "On a day"), ("rolling", "When there's time"), ("undated", "No date"))
 
 
+def theme(setting):
+    """"light" or "dark". "system" follows the app mode of Windows; elsewhere it's dark."""
+    if setting != "system" or not WINDOWS:
+        return "dark" if setting == "system" else setting
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+            return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+    except OSError:
+        return "dark"
+
+
 class Window:
     def __init__(self, tracker, server=None):
         self.tracker, self.server = tracker, server
-        self.colors = tracker.config.colors
         self.root = root = tk.Tk()
         root.title("Shortlist")
-        root.configure(bg=self.colors["background"])
         root.overrideredirect(True)
         if WINDOWS:
             root.iconbitmap(default=str(Path(__file__).with_name("shortlist.ico")))
@@ -36,7 +46,7 @@ class Window:
         self.seen, self.drag, self.form, self.error = None, None, None, ""
         self.shown = {}  # group: [(task, its frame)], to find where a task is dropped
         self.knocks = []
-        self.body = tk.Frame(root, bg=self.colors["background"])
+        self.body = tk.Frame(root)
         self.body.pack(fill="both", expand=True)
         self.draw()
         self.place(place)
@@ -84,7 +94,7 @@ class Window:
 
     def signature(self):
         config = self.tracker.config
-        return [p.stat().st_mtime if p.exists() else 0 for p in (config.list, config.state)] + [self.tracker.today(), datetime.now().hour, datetime.now().minute // 30]  # each half hour, for tasks with hours
+        return [p.stat().st_mtime if p.exists() else 0 for p in (config.list, config.state)] + [self.tracker.today(), datetime.now().hour, datetime.now().minute // 30, theme(config.theme)]  # each half hour, for tasks with hours
 
     def watch(self):
         if self.knocks:
@@ -397,6 +407,9 @@ class Window:
         for child in self.body.winfo_children():
             child.destroy()
         self.shown, px, problem = {}, self.px, self.error
+        self.colors = self.tracker.config.colors[theme(self.tracker.config.theme)]
+        for widget in (self.root, self.body):
+            widget.configure(bg=self.colors["background"])
         try:
             data = self.tracker.load()
         except (ConfigError, OSError) as error:  # say so instead of closing

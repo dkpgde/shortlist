@@ -9,6 +9,7 @@ archive = "archive.md"   # where ticked tasks go
 # day_starts = "05:00"     # until then, it's still yesterday
 # show = 3                 # tasks shown under Today
 # quick_first = 2          # quick tasks before the first bigger one
+# theme = "system"         # "light", "dark", or "system" to follow Windows
 # hide_callers = true      # who a call is for shows after a click
 
 holidays = ["01-01", "12-25", "12-26"]   # no calls; "2027-03-29" for a single year
@@ -48,10 +49,18 @@ Fri = "Work day"
 # number = "Number"
 # reachable = "Reachable"
 #
-# [colors]
+# [colors.dark]
 # background = "#17141c"
 # card = "#221d2a"
 # text = "#f4eef6"
 # dim = "#9d92a8"
 # accent = "#f7a8c9"
 # second = "#8fd3f4"
+#
+# [colors.light]
+# background = "#f1ebf4"
+# card = "#ffffff"
+# text = "#2a2331"
+# dim = "#6f6479"
+# accent = "#b8336a"
+# second = "#1f6b91"

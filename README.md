@@ -96,7 +96,7 @@ Rolling tasks, marked ↻, fill the places under Today that nothing due takes up
 
 ## Settings
 
-Everything is in `~/.shortlist/config.toml`, with comments: where the list, archive and log are, your work days, vacations and holidays, how many tasks are shown, when a day starts, and the colors. If your list already has other headings or column names, enter them there instead of changing the list.
+Everything is in `~/.shortlist/config.toml`, with comments: where the list, archive and log are, your work days, vacations and holidays, how many tasks are shown, when a day starts, and the colors. The window is light or dark like your Windows apps; `theme = "light"` or `"dark"` keeps it one way. If your list already has other headings or column names, enter them there instead of changing the list.
 
 For a second list, use a second settings file: `shortlist --config other.toml`, or the environment variable `SHORTLIST_CONFIG`.
 

@@ -16,8 +16,11 @@ DEFAULTS = {
     "headings": {"dated": "Dated", "rolling": "Rolling", "undated": "No date", "habits": "Habits", "calls": "Calls"},
     "columns": {"when": "When", "task": "Task", "next": "Next action", "not_on": "Not on", "tags": "Tags",
                 "habit": "Habit", "on": "On", "who": "Who", "number": "Number", "reachable": "Reachable"},
-    "colors": {"background": "#17141c", "card": "#221d2a", "text": "#f4eef6", "dim": "#9d92a8",
-               "accent": "#f7a8c9", "second": "#8fd3f4"},
+    "theme": "system",
+    "colors": {"dark": {"background": "#17141c", "card": "#221d2a", "text": "#f4eef6", "dim": "#9d92a8",
+                        "accent": "#f7a8c9", "second": "#8fd3f4"},
+               "light": {"background": "#f1ebf4", "card": "#ffffff", "text": "#2a2331", "dim": "#6f6479",
+                         "accent": "#b8336a", "second": "#1f6b91"}},
 }
 
 
@@ -50,8 +53,13 @@ def load(path=None):
     if unknown := given.keys() - DEFAULTS.keys():
         raise ConfigError(f"{path}: unknown setting {', '.join(sorted(unknown))}")
     settings = DEFAULTS | given
-    for name in ("headings", "columns", "colors"):  # these are filled up; the other tables replace the default
+    for name in ("headings", "columns"):  # these are filled up; the other tables replace the default
         settings[name] = DEFAULTS[name] | settings[name]
+    if settings["theme"] not in ("system", "light", "dark"):
+        raise ConfigError(f'{path}: theme is "system", "light" or "dark"')
+    if not all(name in DEFAULTS["colors"] and isinstance(colors, dict) for name, colors in settings["colors"].items()):
+        raise ConfigError(f"{path}: colors go under [colors.light] or [colors.dark]")
+    settings["colors"] = {name: colors | settings["colors"].get(name, {}) for name, colors in DEFAULTS["colors"].items()}
     for name in ("list", "archive", "state", "log"):
         settings[name] = path.parent / Path(settings[name]).expanduser() if settings[name] else None
     try:
